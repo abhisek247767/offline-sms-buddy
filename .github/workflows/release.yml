@@ -42,6 +42,7 @@ jobs:
           echo "Latest tag: $LATEST"
 
           VERSION=${LATEST#v}
+          VERSION=${VERSION%%-*}   # drop the date suffix, e.g. 0.1.1-2026-12-13 -> 0.1.1
           IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
 
           if echo "${{ steps.source.outputs.name }}" | grep -qi "feature"; then
@@ -50,7 +51,8 @@ jobs:
             PATCH=$((PATCH + 1))
           fi
 
-          NEW="v${MAJOR}.${MINOR}.${PATCH}"
+          TODAY=$(date -u +%Y-%m-%d)   # date in UTC
+          NEW="v${MAJOR}.${MINOR}.${PATCH}-${TODAY}"
           echo "New version: $NEW"
           echo "new=$NEW" >> "$GITHUB_OUTPUT"
 
