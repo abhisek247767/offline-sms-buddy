@@ -1,13 +1,17 @@
 """Offline SMS Buddy: the Streamlit page."""
 
+import sentry_sdk
 import streamlit as st
 
+from offline_sms_buddy.monitoring import init_sentry, report_warning
 from offline_sms_buddy.llm import (
     SmsBuddyError,
     explain_sms,
     looks_risky,
     mentions_otp,
 )
+
+SENTRY_ON = init_sentry()
 
 st.set_page_config(page_title="Offline SMS Buddy", page_icon="📱", layout="centered")
 
@@ -46,7 +50,12 @@ if st.button("Explain SMS", type="primary"):
             try:
                 result = explain_sms(sms.strip())
             except SmsBuddyError as e:
+                report_warning(e.kind)
                 st.error(str(e))
+                st.stop()
+            except Exception as e:
+                sentry_sdk.capture_exception(e)
+                st.error("Something went wrong. Please press the button again.")
                 st.stop()
 
         # Safety warnings that don't depend on the AI
@@ -74,3 +83,7 @@ st.write(
     "Your SMS is processed on this computer. "
     "No SMS is sent to a cloud AI service."
 )
+if SENTRY_ON:
+    st.caption(
+        "Crash reports (error type only, never your SMS) are sent to help fix bugs."
+    )

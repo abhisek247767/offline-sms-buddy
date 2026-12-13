@@ -22,7 +22,8 @@ def explain_sms(sms: str) -> SmsExplanation:
     """Send the SMS to the local model and return the three-part explanation."""
     if not MODEL or not OLLAMA_HOST:
         raise SmsBuddyError(
-            "Settings are missing. Please add MODEL and OLLAMA_HOST to the .env file."
+            "Settings are missing. Please add MODEL and OLLAMA_HOST to the .env file.",
+            kind="settings_missing",
         )
 
     client = Client(host=OLLAMA_HOST)
@@ -37,21 +38,26 @@ def explain_sms(sms: str) -> SmsExplanation:
     except (ConnectionError, httpx.ConnectError):
         raise SmsBuddyError(
             "The AI helper is not running. "
-            "Please start Ollama and try again."
+            "Please start Ollama and try again.",
+            kind="ollama_not_running",
         )
     except ResponseError as e:
         if e.status_code == 404:
             raise SmsBuddyError(
                 f"The AI model is not downloaded yet. "
-                f"Run this once in a terminal: ollama pull {MODEL}"
+                f"Run this once in a terminal: ollama pull {MODEL}",
+                kind="model_not_downloaded",
             )
-        raise SmsBuddyError(f"The AI helper had a problem: {e.error}")
+        raise SmsBuddyError(
+            f"The AI helper had a problem: {e.error}", kind="ollama_error"
+        )
 
     try:
         return SmsExplanation.model_validate_json(response.message.content)
     except ValidationError:
         raise SmsBuddyError(
-            "The AI gave an answer in the wrong format. Please press the button again."
+            "The AI gave an answer in the wrong format. Please press the button again.",
+            kind="bad_ai_format",
         )
 
 
