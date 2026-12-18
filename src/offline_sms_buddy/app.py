@@ -51,7 +51,12 @@ def analyse(sms: str):
     sentry_sdk.new_trace()
     with sentry_sdk.start_span(
         name="sms_buddy.explain",
-        attributes={"sentry.op": "function", "sms.chars": len(sms)},
+        attributes={
+            "sentry.op": "gen_ai.invoke_agent",  # shows up under AI Agents
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "Offline SMS Buddy",
+            "sms.chars": len(sms),
+        },
     ) as root:
         try:
             result = explain_sms(sms)

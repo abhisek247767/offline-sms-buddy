@@ -35,6 +35,9 @@ def explain_sms(sms: str) -> SmsExplanation:
             name="ollama.chat",
             attributes={
                 "sentry.op": "gen_ai.chat",
+                "gen_ai.operation.name": "chat",
+                "gen_ai.system": "ollama",
+                "gen_ai.provider.name": "ollama",
                 "gen_ai.request.model": MODEL,
                 "gen_ai.request.temperature": 0.2,
             },
@@ -46,12 +49,17 @@ def explain_sms(sms: str) -> SmsExplanation:
                 options={"temperature": 0.2},
             )
             # Ollama's own numbers: model load time vs. generation time
+            tokens_in = getattr(response, "prompt_eval_count", None) or 0
+            tokens_out = getattr(response, "eval_count", None) or 0
             stats = {
+                # Standard names: these feed Sentry's AI Agents dashboard
+                "gen_ai.response.model": getattr(response, "model", None) or MODEL,
+                "gen_ai.usage.input_tokens": tokens_in,
+                "gen_ai.usage.output_tokens": tokens_out,
+                "gen_ai.usage.total_tokens": tokens_in + tokens_out,
                 "ollama.load_ms": (getattr(response, "load_duration", None) or 0) / 1e6,
                 "ollama.reading_ms": (getattr(response, "prompt_eval_duration", None) or 0) / 1e6,
                 "ollama.generate_ms": (getattr(response, "eval_duration", None) or 0) / 1e6,
-                "ollama.tokens_in": getattr(response, "prompt_eval_count", None) or 0,
-                "ollama.tokens_out": getattr(response, "eval_count", None) or 0,
             }
             span.set_attributes(stats)
     except (ConnectionError, httpx.ConnectError):

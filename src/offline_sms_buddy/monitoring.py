@@ -55,9 +55,19 @@ def _scrub_breadcrumb(crumb, hint):
 _SPAN_TEXT_HINTS = ("body", "prompt", "message", "content", "input", "output", "query")
 
 
+# Token counts are numbers, not text, and Sentry's AI dashboards need them.
+_SPAN_SAFE_KEYS = {
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.total_tokens",
+}
+
+
 def _scrub_span(span, hint):
     attrs = span.get("attributes") or {}
     for key in list(attrs):
+        if key in _SPAN_SAFE_KEYS:
+            continue
         if any(h in key.lower() for h in _SPAN_TEXT_HINTS):
             attrs.pop(key)
     return span
