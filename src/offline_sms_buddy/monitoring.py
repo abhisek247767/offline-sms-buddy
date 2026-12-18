@@ -51,6 +51,18 @@ def _scrub_breadcrumb(crumb, hint):
     return crumb
 
 
+# Span attributes whose names suggest text content are dropped.
+_SPAN_TEXT_HINTS = ("body", "prompt", "message", "content", "input", "output", "query")
+
+
+def _scrub_span(span, hint):
+    attrs = span.get("attributes") or {}
+    for key in list(attrs):
+        if any(h in key.lower() for h in _SPAN_TEXT_HINTS):
+            attrs.pop(key)
+    return span
+
+
 def init_sentry() -> bool:
     """Start Sentry once per process. Returns True if it is active."""
     dsn = os.getenv("SENTRY_DSN", "").strip()
@@ -64,7 +76,9 @@ def init_sentry() -> bool:
         environment=os.getenv("SENTRY_ENVIRONMENT", "production"),
         release=_release(),
         server_name="",  # don't send the computer's hostname
-        traces_sample_rate=0.0,  # errors only, no performance tracing
+        # Trace every button press (set lower if traffic grows)
+        traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "1.0")),
+        trace_propagation_targets=[],  # don't add trace headers to Ollama calls
         data_collection={
             "user_info": False,
             "http_bodies": [],  # the request to Ollama contains the SMS
@@ -75,6 +89,7 @@ def init_sentry() -> bool:
         },
         before_send=_scrub_event,
         before_breadcrumb=_scrub_breadcrumb,
+        before_send_span=_scrub_span,
     )
     return True
 
