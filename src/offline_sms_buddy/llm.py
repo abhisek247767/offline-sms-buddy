@@ -4,6 +4,7 @@ import os
 import re
 
 import httpx
+import sentry_sdk
 from dotenv import load_dotenv
 from ollama import Client, ResponseError
 from pydantic import ValidationError
@@ -28,13 +29,39 @@ def explain_sms(sms: str) -> SmsExplanation:
 
     client = Client(host=OLLAMA_HOST)
 
+    # Spans carry only fixed names, numbers and the model name: never text.
     try:
-        response = client.chat(
-            model=MODEL,
-            messages=[{"role": "user", "content": PROMPT.format(sms=sms)}],
-            format=SmsExplanation.model_json_schema(),  # force our JSON shape
-            options={"temperature": 0.2},  
-        )
+        with sentry_sdk.start_span(
+            name="ollama.chat",
+            attributes={
+                "sentry.op": "gen_ai.chat",
+                "gen_ai.operation.name": "chat",
+                "gen_ai.system": "ollama",
+                "gen_ai.provider.name": "ollama",
+                "gen_ai.request.model": MODEL,
+                "gen_ai.request.temperature": 0.2,
+            },
+        ) as span:
+            response = client.chat(
+                model=MODEL,
+                messages=[{"role": "user", "content": PROMPT.format(sms=sms)}],
+                format=SmsExplanation.model_json_schema(),  # force our JSON shape
+                options={"temperature": 0.2},
+            )
+            # Ollama's own numbers: model load time vs. generation time
+            tokens_in = getattr(response, "prompt_eval_count", None) or 0
+            tokens_out = getattr(response, "eval_count", None) or 0
+            stats = {
+                # Standard names: these feed Sentry's AI Agents dashboard
+                "gen_ai.response.model": getattr(response, "model", None) or MODEL,
+                "gen_ai.usage.input_tokens": tokens_in,
+                "gen_ai.usage.output_tokens": tokens_out,
+                "gen_ai.usage.total_tokens": tokens_in + tokens_out,
+                "ollama.load_ms": (getattr(response, "load_duration", None) or 0) / 1e6,
+                "ollama.reading_ms": (getattr(response, "prompt_eval_duration", None) or 0) / 1e6,
+                "ollama.generate_ms": (getattr(response, "eval_duration", None) or 0) / 1e6,
+            }
+            span.set_attributes(stats)
     except (ConnectionError, httpx.ConnectError):
         raise SmsBuddyError(
             "The AI helper is not running. "
@@ -53,7 +80,11 @@ def explain_sms(sms: str) -> SmsExplanation:
         )
 
     try:
-        return SmsExplanation.model_validate_json(response.message.content)
+        with sentry_sdk.start_span(
+            name="ai_answer.parse",
+            attributes={"sentry.op": "function", "answer.chars": len(response.message.content or "")},
+        ):
+            return SmsExplanation.model_validate_json(response.message.content)
     except ValidationError:
         raise SmsBuddyError(
             "The AI gave an answer in the wrong format. Please press the button again.",

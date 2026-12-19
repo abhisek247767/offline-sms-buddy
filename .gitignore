@@ -3,3 +3,6 @@
 __pycache__/
 *.pyc
 .vscode/
+video/build/
+video/sentry_screens/
+video/.deps/

@@ -42,13 +42,41 @@ sms = st.text_area(
     placeholder="Paste SMS here...",
 )
 
+def analyse(sms: str):
+    """One traced run: AI explanation, then the rule-based safety checks.
+
+    Each button press is its own trace. Only numbers, true/false values and
+    fixed labels go on the spans, never the SMS or the AI's answer.
+    """
+    sentry_sdk.new_trace()
+    with sentry_sdk.start_span(
+        name="sms_buddy.explain",
+        attributes={
+            "sentry.op": "gen_ai.invoke_agent",  # shows up under AI Agents
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "Offline SMS Buddy",
+            "sms.chars": len(sms),
+        },
+    ) as root:
+        try:
+            result = explain_sms(sms)
+        except SmsBuddyError as e:
+            root.set_attribute("outcome", e.kind)
+            raise
+        with sentry_sdk.start_span(name="safety.rule_check", attributes={"sentry.op": "function"}) as check:
+            risky, otp = looks_risky(sms), mentions_otp(sms)
+            check.set_attributes({"safety.risky": risky, "safety.otp": otp})
+        root.set_attribute("outcome", "ok")
+    return result, risky, otp
+
+
 if st.button("Explain SMS", type="primary"):
     if not sms.strip():
         st.warning("Please paste an SMS in the box first.")
     else:
         with st.spinner("Reading your SMS... this can take a few seconds."):
             try:
-                result = explain_sms(sms.strip())
+                result, risky, otp = analyse(sms.strip())
             except SmsBuddyError as e:
                 report_warning(e.kind)
                 st.error(str(e))
@@ -59,12 +87,12 @@ if st.button("Explain SMS", type="primary"):
                 st.stop()
 
         # Safety warnings that don't depend on the AI
-        if looks_risky(sms):
+        if risky:
             st.error(
                 "🚨 This SMS may be a scam. Do not click any link in it. "
                 "Call your bank or company using the number on your card or their official app."
             )
-        if mentions_otp(sms):
+        if otp:
             st.warning("🔑 Never share an OTP with anyone, even if they say they are from the bank.")
 
         st.divider()
